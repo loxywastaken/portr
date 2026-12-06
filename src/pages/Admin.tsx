@@ -385,14 +385,14 @@ function ServersTab({ guilds, loading }: { guilds?: AdminGuild[]; loading: boole
       }
     >
       <Table
-        head={['Server', 'Owner', 'Members', 'Joined', 'Server ID', '']}
+        head={['Server', 'Owner', 'Members', 'Joined', '']}
         loading={loading}
         empty={rows.length === 0 && !loading ? 'No servers match.' : undefined}
       >
         {rows.map((g) => (
           <tr key={g.id}>
             <td>
-              <Person name={g.name} avatar={g.icon} square />
+              <Person name={g.name} avatar={g.icon} sub={g.id} mono square />
             </td>
             <td>
               {g.owner ? (
@@ -406,10 +406,9 @@ function ServersTab({ guilds, loading }: { guilds?: AdminGuild[]; loading: boole
               )}
             </td>
             <td>{formatNumber(g.memberCount)}</td>
-            <td className="text-ink-muted">{g.joinedAt ? formatRelativeTime(g.joinedAt) : '—'}</td>
-            <td className="font-mono text-xs text-ink-faint">{g.id}</td>
-            <td className="text-right">
-              <div className="flex justify-end gap-2">
+            <td className="whitespace-nowrap text-ink-muted">{g.joinedAt ? formatRelativeTime(g.joinedAt) : '—'}</td>
+            <td className="w-px text-right">
+              <div className="flex justify-end gap-2 whitespace-nowrap">
                 <Link to={`/dashboard/${g.id}/settings`}>
                   <Button variant="secondary" size="sm">
                     <SlidersHorizontal className="h-3.5 w-3.5" /> Settings
@@ -561,11 +560,13 @@ function Person({
   avatar,
   sub,
   square,
+  mono,
 }: {
   name: string;
   avatar: string | null;
   sub?: string;
   square?: boolean;
+  mono?: boolean;
 }) {
   const shape = square ? 'rounded-lg' : 'rounded-full';
   return (
@@ -579,7 +580,7 @@ function Person({
       )}
       <div className="min-w-0">
         <div className="truncate font-medium">{name}</div>
-        {sub && <div className="truncate text-xs text-ink-faint">{sub}</div>}
+        {sub && <div className={cn('truncate text-xs text-ink-faint', mono && 'font-mono')}>{sub}</div>}
       </div>
     </div>
   );
