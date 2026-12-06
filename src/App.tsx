@@ -22,6 +22,7 @@ const Moderation = lazy(() => import('./pages/dashboard/Moderation'));
 const Analytics = lazy(() => import('./pages/dashboard/Analytics'));
 const Settings = lazy(() => import('./pages/dashboard/Settings'));
 const Leveling = lazy(() => import('./pages/dashboard/Leveling'));
+const Economy = lazy(() => import('./pages/dashboard/Economy'));
 const RoleMenus = lazy(() => import('./pages/dashboard/RoleMenus'));
 const Logs = lazy(() => import('./pages/dashboard/Logs'));
 const Premium = lazy(() => import('./pages/dashboard/Premium'));
@@ -77,6 +78,7 @@ export default function App() {
           {/* The old Server page was split into Settings (autorole) and Role Menus. */}
           <Route path="server" element={<Navigate to="../rolemenus" replace />} />
           <Route path="leveling" element={<Leveling />} />
+          <Route path="economy" element={<Economy />} />
           <Route path="rolemenus" element={<RoleMenus />} />
           <Route path="logs" element={<Logs />} />
           <Route path="premium" element={<Premium />} />

@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/toast';
 import { ChannelPicker, MultiPicker, RolePicker } from '@/components/common/Pickers';
 import { PremiumGate, PremiumTag } from '@/components/common/PremiumGate';
+import { AmountList } from '@/components/common/AmountList';
 import { useLeveling, useUpdateLeveling, type LevelingSettings, type Multiplier } from '@/hooks/useFeatures';
 import { useGuildChannels, useGuildRoles } from '@/hooks/useGuild';
 import { extractApiError } from '@/lib/api';
@@ -33,6 +34,15 @@ function Card({ title, tag, action, children }: { title: string; tag?: ReactNode
 }
 
 const num = (v: string, min: number, max: number) => Math.min(max, Math.max(min, Number(v.replace(/[^0-9]/g, '')) || 0));
+
+const DIFFICULTIES = [
+  { value: '0.5', label: 'Very easy (0.5×)' },
+  { value: '0.75', label: 'Easy (0.75×)' },
+  { value: '1', label: 'Normal (1×)' },
+  { value: '1.5', label: 'Hard (1.5×)' },
+  { value: '2', label: 'Very hard (2×)' },
+  { value: '3', label: 'Extreme (3×)' },
+];
 
 function MultiplierList({
   guildId,
@@ -153,10 +163,50 @@ export default function Leveling() {
               </GlassCard>
             </Card>
 
+            <Card title="Progression">
+              <GlassCard className="divide-y px-5">
+                <Field label="Difficulty" hint="How much XP each level needs compared with normal.">
+                  <Select
+                    value={String(draft.xpDifficulty)}
+                    onChange={(v) => set({ xpDifficulty: Number(v) })}
+                    options={DIFFICULTIES.some((d) => d.value === String(draft.xpDifficulty)) ? DIFFICULTIES : [...DIFFICULTIES, { value: String(draft.xpDifficulty), label: `Custom (${draft.xpDifficulty}×)` }]}
+                    className="w-48"
+                  />
+                </Field>
+                <Field label="Max level" hint="Members stop levelling here. 0 = no limit.">
+                  <Input className="w-24 text-center" value={draft.maxLevel} onChange={(e) => set({ maxLevel: num(e.target.value, 0, 1000) })} />
+                </Field>
+                <Field label="Daily XP cap" hint="Most XP one member can earn per day. 0 = no limit.">
+                  <Input className="w-28 text-center" value={draft.dailyXpCap} onChange={(e) => set({ dailyXpCap: num(e.target.value, 0, 1000000) })} />
+                </Field>
+                <Field label="Reset XP when members leave" hint="Their XP is wiped if they leave the server.">
+                  <Toggle checked={draft.resetOnLeave} onChange={(v) => set({ resetOnLeave: v })} aria-label="Reset XP on leave" />
+                </Field>
+              </GlassCard>
+            </Card>
+
+            <Card title="Role XP bonuses">
+              <GlassCard className="divide-y px-5">
+                <Field label="Bonus XP per message" hint="Members with these roles get extra XP on every message. All matching bonuses add up." stacked>
+                  <AmountList
+                    guildId={guildId}
+                    value={draft.roleXpBonuses.map((b) => ({ id: b.id, amount: b.amount }))}
+                    onChange={(v) => set({ roleXpBonuses: v })}
+                    unit="XP"
+                    max={500}
+                    defaultAmount={5}
+                  />
+                </Field>
+              </GlassCard>
+            </Card>
+
             <Card title="Level-up message">
               <GlassCard className="divide-y px-5">
                 <Field label="Announce level-ups">
                   <Toggle checked={draft.announce} onChange={(v) => set({ announce: v })} aria-label="Announce level-ups" />
+                </Field>
+                <Field label="DM the member" hint="Also send them a private message when they level up.">
+                  <Toggle checked={draft.levelUpDm} onChange={(v) => set({ levelUpDm: v })} aria-label="Level-up DM" />
                 </Field>
                 <Field label="Channel" hint="Off = the channel they were chatting in.">
                   <ChannelPicker guildId={guildId} value={draft.announceChannelId} onChange={(v) => set({ announceChannelId: v })} placeholder="Where they chatted" />
@@ -176,7 +226,7 @@ export default function Leveling() {
                   disabled={draft.roles.length >= data.maxRewards}
                   onClick={() => {
                     const next = Math.max(0, ...draft.roles.map((r) => r.level)) + 5;
-                    set({ roles: [...draft.roles, { level: next, roleId: '' }] });
+                    set({ roles: [...draft.roles, { level: next, roleId: '', coins: 0 }] });
                   }}
                 >
                   <Plus className="h-3.5 w-3.5" /> Add reward
@@ -204,13 +254,24 @@ export default function Leveling() {
                       className="sm:w-56"
                       onChange={(v) => set({ roles: draft.roles.map((x, j) => (j === i ? { ...x, roleId: v ?? '' } : x)) })}
                     />
+                    <span className="text-sm text-ink-muted">+</span>
+                    <Input
+                      className="w-24 text-center"
+                      value={r.coins}
+                      aria-label="Coins"
+                      onChange={(e) => set({ roles: draft.roles.map((x, j) => (j === i ? { ...x, coins: num(e.target.value, 0, 1000000) } : x)) })}
+                    />
+                    <span className="text-xs text-ink-faint">coins</span>
                     <Button variant="ghost" size="icon" aria-label="Remove reward" onClick={() => set({ roles: draft.roles.filter((_, j) => j !== i) })}>
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
                 ))}
               </GlassCard>
-              {!premium && <p className="mt-2 text-xs text-ink-faint">Free servers get 5 rewards. Premium gets 25.</p>}
+              <p className="mt-2 text-xs text-ink-faint">
+                Coins are paid once when the level is reached, and only while the Economy is turned on.
+                {!premium && ' Free servers get 5 rewards. Premium gets 25.'}
+              </p>
             </Card>
 
             <Card title="Boosts" tag={<PremiumTag />}>

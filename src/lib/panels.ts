@@ -66,6 +66,14 @@ export interface GeneratorInput {
   tone: PanelTone;
   roles: GuildRoleLike[];
   iconUrl?: string;
+  /** Optional channels the generated text links to. */
+  rulesChannelId?: string | null;
+  rolesChannelId?: string | null;
+  supportChannelId?: string | null;
+  /** Extra rules, one per line — added as their own section. */
+  customRules?: string;
+  /** Links for the server-info panel, one per line: `Label | https://…` or just a URL. */
+  links?: string;
 }
 
 // ── Discord embed payloads ────────────────────────────────────────────────
@@ -169,19 +177,24 @@ function hexToInt(hex: string): number | undefined {
 }
 
 function sectionHeading(panel: InfoPanel, section: PanelSection, index: number): string {
-  const num = panel.numbered ? `**${index + 1}.** ` : '';
+  const num = panel.numbered ? `${index + 1}. ` : '';
   const emoji = section.emoji ? `${section.emoji} ` : '';
   return `${emoji}${num}${section.heading}`.trim();
 }
 
+/**
+ * A role/label entry. A single line of text sits on the same line
+ * (`- @Role — text`); several lines become sub-bullets. Columns always use
+ * sub-bullets so they line up.
+ */
 function itemLines(item: PanelItem): string {
   const head = item.roleId ? `<@&${item.roleId}>` : `**${item.label || 'Untitled'}**`;
-  const subs = item.text
+  const lines = item.text
     .split('\n')
     .map((l) => l.trim())
-    .filter(Boolean)
-    .map((l) => `  - ${l}`);
-  return [`- ${head}`, ...subs].join('\n');
+    .filter(Boolean);
+  if (!item.inline && lines.length <= 1) return lines.length ? `- ${head} — ${lines[0]}` : `- ${head}`;
+  return [`- ${head}`, ...lines.map((l) => `  - ${l}`)].join('\n');
 }
 
 /** Markdown for one section, excluding inline items (those become fields). */
@@ -337,71 +350,72 @@ export function referencedRoleIds(panel: InfoPanel): string[] {
 }
 
 // ── Generator ─────────────────────────────────────────────────────────────
+//
+// Builds a ready-to-post panel from a few answers and the server's real roles.
+// The goal is text a server owner would actually post: short, specific lines,
+// consistent formatting, no placeholders, and links to real channels when given.
 
 interface RuleBlock {
   emoji: string;
   heading: string;
+  /** One short line shown as small grey text under the heading. */
   intro: string;
   lines: string[];
 }
 
+const ch = (id?: string | null) => (id ? `<#${id}>` : null);
+
 const TONE_INTRO: Record<PanelTone, (name: string) => string> = {
-  professional: (n) =>
-    `Welcome to **${n}**. By participating in this server you agree to follow the rules below.`,
-  friendly: (n) =>
-    `Hey, welcome to **${n}**! 💜 Please take a minute to read the rules so everyone has a great time.`,
-  strict: (n) =>
-    `These rules apply to every member of **${n}** without exception. Ignorance of the rules is not an excuse.`,
+  professional: (n) => `Welcome to **${n}**. By taking part here, you agree to the rules below.`,
+  friendly: (n) => `Welcome to **${n}**! Give these a quick read so everyone has a good time. 💜`,
+  strict: (n) => `These rules apply to everyone in **${n}**, with no exceptions. Not knowing a rule is not an excuse.`,
 };
 
-const TONE_OUTRO: Record<PanelTone, string> = {
-  professional:
-    'Staff may act on behavior that is not explicitly listed. Staff decisions are final.',
-  friendly: 'Not sure if something is okay? Just ask a staff member — we are happy to help!',
-  strict:
-    'Breaking any rule may result in a warning, mute, kick or ban at staff discretion. Staff decisions are final.',
+const TONE_FOOTER: Record<PanelTone, string> = {
+  professional: 'Staff may act on behaviour not listed here. Staff decisions are final.',
+  friendly: 'Not sure if something is okay? Just ask a staff member!',
+  strict: 'Breaking a rule can lead to a warning, timeout, kick or ban. Staff decisions are final.',
 };
 
 const CORE_RULES: RuleBlock[] = [
   {
-    emoji: '📜',
-    heading: 'Respect & Professionalism',
-    intro: 'This server is built for a positive, welcoming community.',
+    emoji: '🤝',
+    heading: 'Be Respectful',
+    intro: 'Treat everyone the way you want to be treated.',
     lines: [
-      'Treat everyone with respect at all times.',
-      'No harassment, hate speech, discrimination, or targeted insults.',
-      'Debates are fine — toxicity is not.',
-      'Do not publicly shame, mock, or attack other members.',
+      'No harassment, hate speech, slurs or discrimination.',
+      'Disagree with ideas, not people — keep debates civil.',
+      'Don’t start or join drama, call-outs or pile-ons.',
     ],
   },
   {
-    emoji: '🔞',
-    heading: 'Safe Content',
-    intro: 'Keep every channel appropriate for all members.',
+    emoji: '🛡️',
+    heading: 'Keep It Safe',
+    intro: 'Every channel should be fine for every member.',
     lines: [
-      'No NSFW, gore, or otherwise disturbing content — including avatars, names and statuses.',
-      'No content that promotes self-harm, violence, or illegal activity.',
-      'Spoiler-tag sensitive topics and respect content warnings.',
+      'No NSFW, gore or shock content — including names, avatars and statuses.',
+      'Nothing that promotes self-harm, violence or illegal activity.',
+      'Use spoiler tags for sensitive topics.',
     ],
   },
   {
     emoji: '📢',
-    heading: 'Spam & Advertising',
+    heading: 'No Spam or Advertising',
     intro: 'Keep chats readable and on-topic.',
     lines: [
-      'No spam, chain messages, excessive caps, or emoji walls.',
-      'Only advertise or self-promote in designated channels.',
-      'No unsolicited DMs advertising servers, services or products.',
+      'No spam, flooding, walls of emoji or excessive caps.',
+      'Self-promotion only in the channels made for it.',
+      'Don’t DM members to advertise anything.',
     ],
   },
   {
     emoji: '🔒',
-    heading: 'Privacy & Safety',
-    intro: 'Protect yourself and others.',
+    heading: 'Protect Your Privacy',
+    intro: 'Stay safe, and keep others safe.',
     lines: [
       'Never share personal information — yours or anyone else’s.',
-      'No doxxing, IP grabbers, phishing links, or malicious files.',
-      'Report suspicious users or links to staff immediately.',
+      'No doxxing, IP grabbers, phishing links or malicious files.',
+      'Report anything suspicious to staff straight away.',
     ],
   },
 ];
@@ -410,59 +424,46 @@ const NICHE_RULES: Record<ServerNiche, RuleBlock[]> = {
   community: [
     {
       emoji: '💬',
-      heading: 'Channel Etiquette',
+      heading: 'Use the Right Channels',
       intro: 'Every channel has a purpose.',
       lines: [
-        'Use channels for their intended topic.',
-        'Keep voice channels respectful — no mic spam or soundboards.',
-        'Use English in public channels unless stated otherwise.',
+        'Keep conversations in the channel they belong to.',
+        'No mic spam, soundboards or ear-rape in voice.',
+        'Keep public channels in English unless a channel says otherwise.',
       ],
     },
   ],
   gaming: [
     {
       emoji: '🎮',
-      heading: 'Fair Play',
-      intro: 'Compete hard, but play fair.',
+      heading: 'Play Fair',
+      intro: 'Compete hard, but keep it clean.',
       lines: [
-        'No cheats, exploits, or sharing of hacked clients.',
-        'No account selling, boosting, or trading for real money.',
-        'Be a good sport — no rage-baiting or griefing in LFG.',
+        'No cheats, exploits or sharing hacked clients.',
+        'No selling accounts, boosting or real-money trading.',
+        'No griefing, rage-baiting or throwing in LFG games.',
       ],
     },
   ],
   development: [
     {
-      emoji: '🤝',
-      heading: 'Networking Etiquette',
-      intro: 'This is a professional development space, not a random chat server.',
-      lines: [
-        'Only advertise or promote in designated channels.',
-        'No spam DMing members for commissions, collabs, or sales.',
-        'Be clear and honest when offering services or requesting work.',
-        'Respect boundaries when pitching ideas or studios.',
-      ],
-    },
-    {
       emoji: '🚀',
-      heading: 'Content & Portfolio Sharing',
-      intro: 'Showcase your work — but keep it clean and relevant.',
+      heading: 'Sharing Your Work',
+      intro: 'Show off what you build — in the right place.',
       lines: [
-        'Only post development-related content (games, UGC, builds, scripting, UI, etc.).',
-        'No low-effort spam posts or repeated uploads.',
-        'Do not steal, claim, or repost others’ work without credit.',
-        'Always credit collaborators and original creators.',
+        'Only post development content: games, builds, scripts, UI, art, etc.',
+        'Never repost someone else’s work as your own; always credit collaborators.',
+        'No low-effort or repeated posts.',
       ],
     },
     {
       emoji: '💼',
-      heading: 'Commission & Trade Safety',
-      intro: 'We are a networking hub, not a middleman service.',
+      heading: 'Commissions & Deals',
+      intro: 'We connect people — we are not a middleman.',
       lines: [
-        'All deals are at your own risk.',
-        'Always verify users before paying or accepting commissions.',
-        'No scamming, chargebacks, or misleading offers.',
-        'Use written agreements when possible for large projects.',
+        'All deals are at your own risk; verify people before paying or starting work.',
+        'No scams, chargebacks or misleading offers.',
+        'Agree on scope and payment in writing for anything big.',
       ],
     },
     {
@@ -470,9 +471,9 @@ const NICHE_RULES: Record<ServerNiche, RuleBlock[]> = {
       heading: 'Development Integrity',
       intro: 'Build things you can be proud of.',
       lines: [
-        'No leaked, stolen, or malicious assets and scripts.',
-        'No backdoors, viruses, or exploit distribution.',
-        'Respect intellectual property and licenses.',
+        'No leaked, stolen or malicious assets and scripts.',
+        'No backdoors, viruses or exploit distribution.',
+        'Respect licences and intellectual property.',
       ],
     },
   ],
@@ -480,88 +481,84 @@ const NICHE_RULES: Record<ServerNiche, RuleBlock[]> = {
     {
       emoji: '🎥',
       heading: 'Self-Promotion',
-      intro: 'We love seeing your content — in the right place.',
+      intro: 'We love your content — post it in the right place.',
       lines: [
         'Share your content only in the promotion channels.',
-        'No sub-for-sub, follow-for-follow, or view botting.',
+        'No sub-for-sub, follow-for-follow or view botting.',
         'Collab requests go in the collab channel, not DMs.',
       ],
     },
     {
       emoji: '✨',
-      heading: 'Creator Respect',
-      intro: 'Support each other’s growth.',
-      lines: [
-        'No leaking unreleased content.',
-        'Credit creators when sharing their work.',
-        'Constructive feedback only.',
-      ],
+      heading: 'Support Each Other',
+      intro: 'Help everyone grow.',
+      lines: ['No leaking unreleased content.', 'Credit creators when you share their work.', 'Keep feedback constructive.'],
     },
   ],
   business: [
     {
       emoji: '💼',
       heading: 'Deals & Transactions',
-      intro: 'Do business safely and transparently.',
+      intro: 'Do business safely and openly.',
       lines: [
         'All deals are at your own risk — verify before paying.',
-        'No scams, pyramid schemes, or "get rich quick" offers.',
-        'Use written agreements for anything significant.',
+        'No scams, pyramid schemes or “get rich quick” offers.',
+        'Put anything significant in writing.',
       ],
     },
     {
       emoji: '🧾',
       heading: 'Confidentiality',
       intro: 'Respect what is shared in trust.',
-      lines: [
-        'Do not leak private conversations or deals.',
-        'Never share client or company data publicly.',
-      ],
+      lines: ['Don’t leak private conversations or deals.', 'Never share client or company data publicly.'],
     },
   ],
 };
 
 const TOS_RULE: RuleBlock = {
   emoji: '⚖️',
-  heading: 'Discord Terms & Guidelines',
+  heading: 'Discord’s Rules',
   intro: 'Discord’s rules apply here too.',
   lines: [
-    'Follow the [Discord Terms of Service](https://discord.com/terms).',
-    'Follow the [Community Guidelines](https://discord.com/guidelines).',
+    'Follow the [Terms of Service](https://discord.com/terms) and [Community Guidelines](https://discord.com/guidelines).',
     'You must meet Discord’s minimum age requirement.',
   ],
 };
 
+function enforcementRule(input: GeneratorInput): RuleBlock {
+  const support = ch(input.supportChannelId);
+  return {
+    emoji: '🚨',
+    heading: 'Reports & Enforcement',
+    intro: 'Help us keep the server a good place.',
+    lines: [
+      support ? `Report problems in ${support} — don’t argue it out in chat.` : 'Report problems to staff — don’t argue it out in chat.',
+      'Punishments usually go: warning → timeout → kick → ban.',
+      'Serious offences can skip straight to a ban.',
+    ],
+  };
+}
+
 const STAFF_RULES: RuleBlock[] = [
   {
     emoji: '🛡️',
-    heading: 'Conduct & Representation',
+    heading: 'Lead by Example',
     intro: 'As staff, you represent the server at all times.',
     lines: [
-      'Lead by example — follow every server rule, always.',
-      'Stay calm, polite and professional, even when members are not.',
-      'Never use your position to gain an advantage or settle personal disputes.',
-    ],
-  },
-  {
-    emoji: '🔐',
-    heading: 'Confidentiality',
-    intro: 'What happens in staff channels stays in staff channels.',
-    lines: [
-      'Do not leak staff discussions, logs, or member reports.',
-      'Never share member data, evidence, or ticket contents publicly.',
-      'Keep your account secure — enable 2FA.',
+      'Follow every server rule — members will copy what you do.',
+      'Stay calm and polite, even when members aren’t.',
+      'Never use your role to win arguments or settle personal disputes.',
     ],
   },
   {
     emoji: '⚖️',
-    heading: 'Moderation Procedure',
-    intro: 'Be fair, consistent and transparent.',
+    heading: 'Moderating Fairly',
+    intro: 'Be consistent, fair and transparent.',
     lines: [
-      'Follow the punishment ladder: warn → timeout → kick → ban.',
-      'Always include a clear reason and evidence when taking action.',
-      'Escalate anything you are unsure about to a senior staff member.',
-      'Never punish without verifying the situation first.',
+      'Check what actually happened before you act.',
+      'Follow the ladder: warning → timeout → kick → ban.',
+      'Always give a clear reason, and keep evidence for anything serious.',
+      'Unsure? Ask a senior staff member before acting.',
     ],
   },
   {
@@ -569,9 +566,19 @@ const STAFF_RULES: RuleBlock[] = [
     heading: 'Tickets & Support',
     intro: 'Members come first.',
     lines: [
-      'Claim tickets before working on them and close them when resolved.',
-      'Respond within a reasonable time and never ignore a member.',
-      'Do not handle tickets that involve you personally.',
+      'Claim a ticket before working on it, and close it when it’s resolved.',
+      'Reply in a reasonable time — never leave a member waiting with no answer.',
+      'Hand off any ticket that involves you personally.',
+    ],
+  },
+  {
+    emoji: '🔐',
+    heading: 'Confidentiality',
+    intro: 'What’s said in staff channels stays there.',
+    lines: [
+      'Never leak staff discussions, logs, reports or ticket contents.',
+      'Keep member information private.',
+      'Turn on 2FA and keep your account secure.',
     ],
   },
   {
@@ -579,8 +586,8 @@ const STAFF_RULES: RuleBlock[] = [
     heading: 'Activity & Teamwork',
     intro: 'A strong team keeps the server running.',
     lines: [
-      'Stay reasonably active and post an inactivity notice when away.',
-      'Respect the staff hierarchy and decisions from senior staff.',
+      'Stay reasonably active, and post a notice if you’ll be away.',
+      'Respect decisions from senior staff.',
       'Raise disagreements privately, never in public channels.',
     ],
   },
@@ -589,16 +596,50 @@ const STAFF_RULES: RuleBlock[] = [
     heading: 'Abuse of Power',
     intro: 'Permissions are a responsibility, not a reward.',
     lines: [
-      'Abusing permissions results in immediate demotion.',
-      'Do not mass-ping, nuke, or edit channels/roles without approval.',
-      'Do not grant roles or permissions you were not authorized to.',
+      'Abusing permissions means immediate removal from the team.',
+      'Don’t mass-ping, or change channels or roles, without approval.',
+      'Never give out roles or permissions you weren’t told to.',
     ],
   },
 ];
 
+/** "one rule per line" text → a rule block (or null when empty). */
+function customBlock(text: string | undefined, heading: string): RuleBlock | null {
+  const lines = (text ?? '')
+    .split('\n')
+    .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim())
+    .filter(Boolean)
+    .map((l) => (/[.!?)]$/.test(l) ? l : `${l}.`))
+    .map((l) => l.charAt(0).toUpperCase() + l.slice(1));
+  return lines.length ? { emoji: '📌', heading, intro: '', lines } : null;
+}
+
+function ruleBody(b: RuleBlock): string {
+  return [b.intro ? `-# ${b.intro}` : '', b.lines.map((l) => `- ${l}`).join('\n')].filter(Boolean).join('\n');
+}
+
+function rulesPanel(input: GeneratorInput, blocks: RuleBlock[], kind: PanelKind): InfoPanel {
+  const panel = emptyPanel(kind);
+  panel.title = kind === 'staff-rules' ? `🛡️ ${input.serverName} · Staff Guidelines` : `📜 ${input.serverName} · Server Rules`;
+  const lead =
+    kind === 'staff-rules'
+      ? `These guidelines apply to everyone on the **${input.serverName}** staff team. Breaking them can lead to demotion.`
+      : TONE_INTRO[input.tone](input.serverName);
+  panel.description = [input.tagline.trim() ? `*${input.tagline.trim()}*` : '', lead].filter(Boolean).join('\n\n');
+  panel.thumbnailUrl = input.iconUrl ?? '';
+  panel.footer = kind === 'staff-rules' ? 'Questions about these guidelines? Ask a senior staff member.' : TONE_FOOTER[input.tone];
+  panel.color = kind === 'staff-rules' ? '#ed4245' : '#5865f2';
+  panel.sections = blocks.map((b) => emptySection({ emoji: b.emoji, heading: b.heading, body: ruleBody(b) }));
+  return panel;
+}
+
+// ── Role information ──────────────────────────────────────────────────────
+
 type RoleCategory =
   | 'owner'
+  | 'admin'
   | 'staff'
+  | 'trial'
   | 'bots'
   | 'booster'
   | 'studio'
@@ -615,26 +656,42 @@ const CATEGORY_TESTS: [RoleCategory, RegExp][] = [
   ['owner', /\b(owner|founder|co-?founder|ceo)s?\b/i],
   ['bots', /\bbots?\b/i],
   ['booster', /\b(boost(er)?s?|nitro)\b/i],
+  ['trial', /\b(trial|jr|junior)\b.*\b(mod|moderator|staff|helper|support)s?\b|^trial\b/i],
   [
-    'staff',
-    /\b(admin|administrator|mod|moderator|staff|helper|support|manager|trial|jr|sr|head|lead|executive|management)s?\b/i,
+    'admin',
+    /\b(admin|administrator|management|executive|director)s?\b|\b(head|lead|sr|senior)\b.*\b(mod|moderator|staff|helper|support|team)s?\b|\bmanagers?\b/i,
   ],
+  ['staff', /\b(mod|moderator|staff|helper|support|team)s?\b/i],
   ['followers', /\b(followers?|subscribers?|subs)\b/i],
   ['money', /(\$|\bbillion\w*|\bmillion\w*|\bentrepreneur\b|\binvestor\b|\brich\b)/i],
-  ['creator', /\b(creator|youtuber|streamer|tiktok(er)?|celebrity|influencer|content)s?\b/i],
+  ['creator', /\b(creator|youtuber|streamer|tiktok(er)?|celebrity|influencer|content|partner)s?\b/i],
   ['studio', /\bstudios?\b/i],
-  [
-    'developer',
-    /\b(dev|developer|scripter|builder|designer|modeler|animator|artist|programmer|ui|ux|vfx|sfx|composer)s?\b/i,
-  ],
+  ['developer', /\b(dev|developer|scripter|builder|designer|modeler|animator|artist|programmer|ui|ux|vfx|sfx|composer|editor)s?\b/i],
   ['verified', /\b(verified|member|members|citizen)\b/i],
   ['level', /\b(level|lvl|tier|rank)\s*\d*/i],
-  ['pings', /\b(ping|pings|announce(ments?)?|notifications?|events?|giveaways?|updates?|news)\b/i],
+  ['pings', /\b(ping|pings|announce(ments?)?|notifications?|events?|giveaways?|updates?|news|polls?)\b/i],
 ];
+
+/** Removes emoji, decorative symbols and separators from a role name. */
+function cleanName(name: string): string {
+  return name
+    .replace(/[^\p{L}\p{N}$+.&'/\- ]/gu, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s\-.]+|[\s\-.]+$/g, '')
+    .trim();
+}
+
+/** Divider roles like "━━ Staff ━━", "▬▬▬▬" or "⠀" are layout, not real roles. */
+function isDivider(name: string): boolean {
+  const clean = cleanName(name);
+  if ((clean.match(/\p{L}/gu) ?? []).length < 2) return true;
+  return /^[\s━─═\-–—_~•·*▬▭⎯=|┃│┆╍╌⋯.:]{2,}.*[\s━─═\-–—_~•·*▬▭⎯=|┃│┆╍╌⋯.:]{2,}$/u.test(name.trim());
+}
 
 function categorize(name: string): RoleCategory {
   if (name === '@everyone') return 'other';
-  for (const [cat, re] of CATEGORY_TESTS) if (re.test(name)) return cat;
+  const clean = cleanName(name);
+  for (const [cat, re] of CATEGORY_TESTS) if (re.test(clean)) return cat;
   return 'other';
 }
 
@@ -652,72 +709,73 @@ function titleCase(s: string): string {
   return s.replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function cleanName(name: string): string {
-  return name.replace(/[^\p{L}\p{N}$+.&'/\- ]/gu, '').trim() || name;
-}
-
 /** Column heading for a role — studio columns read "Do Big", not "Do Big Studios". */
 function roleLabel(name: string, cat: RoleCategory): string {
-  const clean = cleanName(name);
+  const clean = cleanName(name) || name;
   const label = cat === 'studio' ? clean.replace(/\s*\bstudios?\b\s*/i, ' ').trim() : clean;
   return titleCase(label || clean);
 }
 
+function plural(word: string): string {
+  return /s$/i.test(word) ? word : `${word}s`;
+}
+
 function describeRole(role: GuildRoleLike, cat: RoleCategory, input: GeneratorInput): string {
-  const name = cleanName(role.name);
+  const name = cleanName(role.name) || role.name;
   const lower = name.toLowerCase();
   const server = input.serverName;
+  const where = ch(input.rolesChannelId);
   switch (cat) {
     case 'owner':
-      return `The owners of ${server}.`;
+      return `Owns and runs ${server}.`;
+    case 'admin':
+      return /\badmin/i.test(lower)
+        ? 'Manages the server, its settings and the staff team.'
+        : 'Senior staff who lead the team and handle escalations.';
     case 'staff':
-      if (/\b(trial|jr|junior)\b/i.test(lower))
-        return 'New staff members, here to help with all tasks while they learn the ropes.';
-      if (/\b(head|lead|sr|senior|manager|management|executive)\b/i.test(lower))
-        return 'Senior staff who oversee the team and handle escalations.';
-      if (/\badmin/i.test(lower)) return 'Administrators who manage the server and its staff team.';
-      if (/\bmod/i.test(lower)) return 'Moderators who keep chats safe and enforce the rules.';
-      return 'Staff of this server — they help with everyday tasks and when support is needed.';
+      if (/\bmod/i.test(lower)) return 'Keeps chats safe and enforces the rules.';
+      if (/\b(helper|support)\b/i.test(lower)) return 'Answers questions and helps members out.';
+      return 'Part of the staff team — reach out if you need help.';
+    case 'trial':
+      return 'New staff members learning the ropes.';
     case 'bots':
-      return 'Bots within the server that help run things and give staff tools to ease management.';
+      return 'The server’s bots.';
     case 'booster':
-      return `Only obtainable by boosting the server. Special thanks to every member who boosted ${server} and helped unlock its perks!`;
+      return `Given automatically for boosting ${server}. Thank you! 💜`;
     case 'studio': {
       const studio = name.replace(/\bstudios?\b/i, '').trim() || name;
-      return `Members of the server who work for **${studio}** Studios.\n**Development, Project Managing, Analytics, etc.**`;
+      return `Members working at **${studio}** — ask a studio lead to be added.`;
     }
     case 'developer':
-      return `Recognized ${lower.endsWith('s') ? lower : `${lower}s`} — share proof of your work with staff to request this role.`;
+      return `Verified ${plural(lower)}. Show staff proof of your work to get it.`;
     case 'verified':
-      return 'Given to verified members of the server.';
+      return 'Given once you verify — unlocks the rest of the server.';
     case 'creator':
-      if (/celebrity|influencer/i.test(lower))
-        return 'Given to known and recognized members; these may include YouTubers, streamers, etc.';
-      return 'Given to content creators within the community — YouTubers, Twitch streamers, TikTokers, etc.';
+      if (/celebrity|influencer/i.test(lower)) return 'Well-known members such as YouTubers and streamers.';
+      if (/partner/i.test(lower)) return 'Official partners of the server.';
+      return 'Content creators — YouTubers, streamers, TikTokers and more.';
     case 'followers': {
       const amt = amountOf(name);
-      return amt
-        ? `Given to recognized members with ${amt.label} followers on any social media platform.`
-        : 'Given to recognized members with a large following on any social media platform.';
+      return amt ? `${amt.label} followers on any platform.` : 'A large following on any platform.';
     }
     case 'money': {
-      if (/billion/i.test(lower))
-        return 'Members who made over $1B with a company or any other source.';
-      if (/entrepreneur/i.test(lower)) return 'Members who started a business.';
-      if (/investor/i.test(lower)) return 'Given to known investors.';
+      if (/billion/i.test(lower)) return 'Made over $1B through a company or other source.';
+      if (/entrepreneur/i.test(lower)) return 'Founded a business.';
+      if (/investor/i.test(lower)) return 'A known investor.';
       const amt = amountOf(name);
-      return amt
-        ? `Members who have made over $${amt.label.replace('+', '')} with a company or any other source.`
-        : 'Members with proven earnings from a company or any other source.';
+      return amt ? `Made over $${amt.label.replace('+', '')} through a company or other source.` : 'Proven earnings from a business.';
     }
-    case 'level':
-      return `Unlocked automatically by staying active and chatting in ${server}.`;
-    case 'pings':
-      return `Get pinged for ${lower.replace(/\bpings?\b/i, '').trim() || 'announcements'} — grab it from the roles channel.`;
+    case 'level': {
+      const n = name.match(/\d+/)?.[0];
+      return n ? `Reach level ${n} by chatting.` : 'Earned by being active.';
+    }
+    case 'pings': {
+      const base = lower.replace(/\bpings?\b/i, '').trim();
+      const topic = base ? (/(news|s)$/.test(base) ? base : `${base}s`) : 'announcements';
+      return where ? `Pinged for ${topic}. Grab it in ${where}.` : `Pinged for ${topic}.`;
+    }
     default:
-      return input.tone === 'friendly'
-        ? `A special role in ${server} ✨`
-        : `Members with the ${name} role.`;
+      return '';
   }
 }
 
@@ -726,103 +784,34 @@ interface RoleGroup {
   emoji: string;
   heading: string;
   subheading: string;
-  note?: string;
+  /** Lay out as columns (card layout) when there are 2+ roles. */
   columns: boolean;
+  /** Sort roles by the number in their name, low → high. */
+  byNumber?: boolean;
 }
 
 const ROLE_GROUPS: RoleGroup[] = [
-  {
-    cats: ['owner', 'staff', 'bots', 'booster'],
-    emoji: '',
-    heading: 'Non Requestable Roles',
-    subheading: '',
-    columns: false,
-  },
-  {
-    cats: ['studio'],
-    emoji: '',
-    heading: 'Requestable Roles',
-    subheading: 'Studio Roles',
-    columns: true,
-  },
-  {
-    cats: ['developer'],
-    emoji: '',
-    heading: 'Requestable Roles',
-    subheading: 'Development Roles',
-    columns: true,
-  },
-  {
-    cats: ['verified', 'creator'],
-    emoji: '',
-    heading: 'Requestable Roles',
-    subheading: 'Community & Entertainment',
-    columns: false,
-  },
-  {
-    cats: ['followers'],
-    emoji: '',
-    heading: 'Requestable Roles',
-    subheading: 'Follower Roles',
-    columns: true,
-  },
-  {
-    cats: ['money'],
-    emoji: '',
-    heading: 'Requestable Roles',
-    subheading: 'Money Roles',
-    columns: true,
-  },
-  {
-    cats: ['level'],
-    emoji: '',
-    heading: 'Level Roles',
-    subheading: 'Earned by being active',
-    columns: true,
-  },
-  {
-    cats: ['pings'],
-    emoji: '',
-    heading: 'Notification Roles',
-    subheading: 'Self-assignable pings',
-    columns: false,
-  },
-  { cats: ['other'], emoji: '', heading: 'Other Roles', subheading: '', columns: false },
+  { cats: ['owner', 'admin', 'staff', 'trial'], emoji: '👑', heading: 'Staff Team', subheading: 'Not requestable', columns: false },
+  { cats: ['booster', 'bots'], emoji: '💎', heading: 'Special Roles', subheading: 'Given automatically', columns: false },
+  { cats: ['verified', 'creator'], emoji: '⭐', heading: 'Community Roles', subheading: '', columns: false },
+  { cats: ['studio'], emoji: '🏢', heading: 'Studio Roles', subheading: 'Requestable', columns: true },
+  { cats: ['developer'], emoji: '🛠️', heading: 'Development Roles', subheading: 'Requestable', columns: true },
+  { cats: ['followers'], emoji: '📈', heading: 'Follower Roles', subheading: 'Requestable', columns: true, byNumber: true },
+  { cats: ['money'], emoji: '💰', heading: 'Money Roles', subheading: 'Requestable', columns: true, byNumber: true },
+  { cats: ['level'], emoji: '🏆', heading: 'Level Roles', subheading: 'Earned by chatting', columns: true, byNumber: true },
+  { cats: ['pings'], emoji: '🔔', heading: 'Notification Roles', subheading: 'Self-assignable', columns: false },
 ];
-
-function rulesPanel(input: GeneratorInput, blocks: RuleBlock[], kind: PanelKind): InfoPanel {
-  const name = input.serverName.toUpperCase();
-  const panel = emptyPanel(kind);
-  panel.title =
-    kind === 'staff-rules' ? `🛡️ ${name} — STAFF GUIDELINES` : `🏛️ ${name} — SERVER RULES`;
-  const lead =
-    kind === 'staff-rules'
-      ? `These guidelines apply to every member of the **${input.serverName}** staff team.`
-      : TONE_INTRO[input.tone](input.serverName);
-  panel.description = [input.tagline.trim() ? `***${input.tagline.trim()}***` : '', lead]
-    .filter(Boolean)
-    .join('\n\n');
-  panel.thumbnailUrl = input.iconUrl ?? '';
-  panel.footer = TONE_OUTRO[input.tone];
-  panel.sections = blocks.map((b) =>
-    emptySection({
-      emoji: b.emoji,
-      heading: b.heading,
-      body: [b.intro, b.lines.map((l) => `- ${l}`).join('\n')].join('\n\n'),
-    }),
-  );
-  return panel;
-}
 
 function rolesPanel(input: GeneratorInput): InfoPanel {
   const panel = emptyPanel('roles');
-  panel.title = `${input.serverName} Role Requirements`;
-  panel.description = `Welcome to ${input.serverName} Role Requirements. The following consists of information you'll need to know about ${input.serverName}'s requestable and non-requestable roles, followed by the requirements you need to obtain them.`;
+  panel.title = `🏷️ ${input.serverName} · Roles`;
+  panel.description = `Every role in **${input.serverName}**, what it means and how to get it.`;
   panel.thumbnailUrl = input.iconUrl ?? '';
-  panel.footer = 'To request a role, open a ticket with proof that you meet the requirements.';
+  panel.color = '#5865f2';
+  panel.numbered = false;
 
   const roles = [...input.roles]
-    .filter((r) => r.name !== '@everyone')
+    .filter((r) => r.name !== '@everyone' && !isDivider(r.name))
     .sort((a, b) => (b.position ?? 0) - (a.position ?? 0));
   const byCat = new Map<RoleCategory, GuildRoleLike[]>();
   for (const r of roles) {
@@ -831,8 +820,9 @@ function rolesPanel(input: GeneratorInput): InfoPanel {
   }
 
   for (const group of ROLE_GROUPS) {
-    const members = group.cats.flatMap((c) => (byCat.get(c) ?? []).map((r) => [r, c] as const));
+    let members = group.cats.flatMap((c) => (byCat.get(c) ?? []).map((r) => [r, c] as const));
     if (!members.length) continue;
+    if (group.byNumber) members = [...members].sort((a, b) => (amountOf(a[0].name)?.value ?? 0) - (amountOf(b[0].name)?.value ?? 0));
     const inline = group.columns && members.length >= 2;
     panel.sections.push(
       emptySection({
@@ -840,21 +830,44 @@ function rolesPanel(input: GeneratorInput): InfoPanel {
         heading: group.heading,
         subheading: group.subheading,
         items: members.map(([role, cat]) =>
-          emptyItem({
-            roleId: role.id,
-            label: roleLabel(role.name, cat),
-            text: describeRole(role, cat, input),
-            inline,
-          }),
+          emptyItem({ roleId: role.id, label: roleLabel(role.name, cat), text: describeRole(role, cat, input), inline }),
         ),
-        note: group.cats.includes('studio')
-          ? 'Please Note: Testers are *non-eligible* for these roles.'
-          : '',
       }),
     );
   }
-  if (!panel.sections.length) {
+
+  // Anything we can't describe is listed compactly instead of with filler text.
+  const other = byCat.get('other') ?? [];
+  if (other.length) {
     panel.sections.push(
+      emptySection({
+        emoji: '🏷️',
+        heading: 'Other Roles',
+        body: other
+          .slice(0, 40)
+          .map((r) => `<@&${r.id}>`)
+          .join(' · '),
+      }),
+    );
+  }
+
+  const support = ch(input.supportChannelId);
+  panel.sections.push(
+    emptySection({
+      emoji: '📝',
+      heading: 'Requesting a Role',
+      body: [
+        support ? `- Open a ticket in ${support} with proof that you meet the requirements.` : '- Open a ticket with proof that you meet the requirements.',
+        '- Staff will review it as soon as they can — please don’t ping them about it.',
+        input.rolesChannelId ? `- Self-assignable roles are in ${ch(input.rolesChannelId)}.` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    }),
+  );
+
+  if (panel.sections.length === 1) {
+    panel.sections.unshift(
       emptySection({
         heading: 'Roles',
         body: 'Add your roles here — pick a role on each entry to mention it.',
@@ -862,65 +875,96 @@ function rolesPanel(input: GeneratorInput): InfoPanel {
       }),
     );
   }
+  panel.footer = 'Roles can be removed if you no longer meet the requirements.';
   return panel;
+}
+
+// ── Server information ────────────────────────────────────────────────────
+
+const NICHE_LINE: Record<ServerNiche, string> = {
+  community: 'a friendly community to hang out, meet new people and have fun',
+  gaming: 'a home for gamers to squad up, compete and share their best moments',
+  development: 'a networking hub for developers, creators and studios',
+  creator: 'a space for creators to grow, collaborate and support each other',
+  business: 'a network of founders and professionals building real businesses',
+};
+
+const NICHE_OFFERS: Record<ServerNiche, string[]> = {
+  community: ['Active chats and voice channels', 'Regular events and giveaways', 'A friendly, helpful staff team'],
+  gaming: ['LFG channels to find a squad', 'Tournaments, events and giveaways', 'Clips and highlights channels'],
+  development: ['Portfolio and showcase channels', 'Hiring and commission boards', 'Feedback from other developers'],
+  creator: ['Promotion channels for your content', 'Collab matchmaking', 'Feedback and growth tips'],
+  business: ['Networking with founders and professionals', 'Deal and opportunity boards', 'Expert advice channels'],
+};
+
+/** `Label | url`, `Label - url`, `Label: url` or a bare URL → markdown links. */
+function parseLinks(text: string | undefined): string[] {
+  return (text ?? '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const url = line.match(/https?:\/\/\S+/)?.[0];
+      if (!url) return `- ${line}`;
+      const label = line
+        .replace(url, '')
+        .replace(/[|:\-–—]+\s*$/, '')
+        .trim();
+      const fallback = url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+      return `- [${label || fallback}](${url})`;
+    });
 }
 
 function serverInfoPanel(input: GeneratorInput): InfoPanel {
   const panel = emptyPanel('server-info');
-  const nicheLine: Record<ServerNiche, string> = {
-    community: 'a friendly community to hang out, meet new people and have fun',
-    gaming: 'a home for gamers to squad up, compete and share their best moments',
-    development: 'a networking hub for developers, content creators and studios',
-    creator: 'a space for creators to grow, collaborate and support each other',
-    business: 'a network of founders and professionals building real businesses',
-  };
   panel.title = `👋 Welcome to ${input.serverName}`;
-  panel.description = [
-    input.tagline.trim() ? `***${input.tagline.trim()}***` : '',
-    `**${input.serverName}** is ${nicheLine[input.niche]}.`,
-  ]
+  panel.description = [input.tagline.trim() ? `*${input.tagline.trim()}*` : '', `**${input.serverName}** is ${NICHE_LINE[input.niche]}.`]
     .filter(Boolean)
     .join('\n\n');
   panel.thumbnailUrl = input.iconUrl ?? '';
+  panel.color = '#5865f2';
   panel.numbered = false;
 
-  const staff = input.roles.filter((r) => ['owner', 'staff'].includes(categorize(r.name)));
+  const rules = ch(input.rulesChannelId);
+  const rolesCh = ch(input.rolesChannelId);
+  const support = ch(input.supportChannelId);
+  const staff = input.roles.filter((r) => !isDivider(r.name) && ['owner', 'admin', 'staff'].includes(categorize(r.name)));
+
   panel.sections = [
     emptySection({
       emoji: '🚀',
       heading: 'Getting Started',
       body: [
-        '- Read the rules before chatting.',
-        '- Grab your roles to unlock channels and pings.',
-        '- Introduce yourself and say hi!',
+        rules ? `- Read the rules in ${rules}.` : '- Read the rules before you start chatting.',
+        rolesCh ? `- Pick up your roles in ${rolesCh} to unlock channels and pings.` : '- Pick up your roles to unlock channels and pings.',
+        '- Say hi and introduce yourself!',
       ].join('\n'),
     }),
     emptySection({
-      emoji: '📌',
+      emoji: '✨',
       heading: 'What We Offer',
-      body:
-        input.niche === 'development'
-          ? '- Portfolio & showcase channels\n- Hiring and commission boards\n- Studio and developer networking'
-          : input.niche === 'gaming'
-            ? '- LFG and squad channels\n- Events, tournaments and giveaways\n- Clips and highlights'
-            : '- Active chats and voice channels\n- Events and giveaways\n- A helpful, friendly staff team',
+      body: NICHE_OFFERS[input.niche].map((l) => `- ${l}`).join('\n'),
     }),
     emptySection({
-      emoji: '🛡️',
-      heading: 'Staff Team',
-      body: staff.length
-        ? `Need help? Reach out to ${staff
-            .slice(0, 4)
-            .map((r) => `<@&${r.id}>`)
-            .join(', ')} or open a ticket.`
-        : 'Need help? Open a ticket and a staff member will be with you shortly.',
-    }),
-    emptySection({
-      emoji: '🔗',
-      heading: 'Useful Links',
-      body: '- Website: https://example.com\n- Socials: @yourserver',
+      emoji: '🛟',
+      heading: 'Need Help?',
+      body: [
+        support ? `Open a ticket in ${support} and a staff member will help you.` : 'Open a ticket and a staff member will help you.',
+        staff.length
+          ? `-# Staff: ${staff
+              .slice(0, 4)
+              .map((r) => `<@&${r.id}>`)
+              .join(' · ')}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
     }),
   ];
+
+  const links = parseLinks(input.links);
+  if (links.length) panel.sections.push(emptySection({ emoji: '🔗', heading: 'Links', body: links.join('\n') }));
+  panel.footer = `Thanks for being part of ${input.serverName}!`;
   return panel;
 }
 
@@ -929,14 +973,25 @@ export function generatePanel(input: GeneratorInput): InfoPanel {
   const name = input.serverName.trim() || 'Our Server';
   const normalized = { ...input, serverName: name };
   switch (input.kind) {
-    case 'rules':
+    case 'rules': {
+      const custom = customBlock(input.customRules, 'Server-Specific Rules');
       return rulesPanel(
         normalized,
-        [...CORE_RULES.slice(0, 1), ...NICHE_RULES[input.niche], ...CORE_RULES.slice(1), TOS_RULE],
+        [
+          ...CORE_RULES.slice(0, 1),
+          ...NICHE_RULES[input.niche],
+          ...CORE_RULES.slice(1),
+          ...(custom ? [custom] : []),
+          enforcementRule(normalized),
+          TOS_RULE,
+        ],
         'rules',
       );
-    case 'staff-rules':
-      return rulesPanel(normalized, STAFF_RULES, 'staff-rules');
+    }
+    case 'staff-rules': {
+      const custom = customBlock(input.customRules, 'Team-Specific Rules');
+      return rulesPanel(normalized, [...STAFF_RULES, ...(custom ? [custom] : [])], 'staff-rules');
+    }
     case 'roles':
       return rolesPanel(normalized);
     case 'server-info':

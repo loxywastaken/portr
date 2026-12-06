@@ -5,10 +5,31 @@ import { api } from '@/lib/api';
 
 /* ---------------------------------------------------------------- config -- */
 
+export interface WarnThreshold {
+  count: number;
+  action: 'timeout' | 'kick' | 'ban';
+  durationMinutes: number;
+}
+
 export interface ServerConfig {
   general: { prefix: string; language: string; embedColor: string; autoRoleId: string | null };
-  moderation: { logChannelId: string | null; dmOnAction: boolean; muteRoleId: string | null };
+  moderation: {
+    logChannelId: string | null;
+    dmOnAction: boolean;
+    muteRoleId: string | null;
+    warnThresholds: WarnThreshold[];
+    warnExpiryDays: number;
+    defaultTimeoutMinutes: number;
+    protectedRoleIds: string[];
+  };
   logging: { messageLogChannelId: string | null; memberLogChannelId: string | null; joinLeaveChannelId: string | null };
+  members: {
+    extraAutoRoleIds: string[];
+    botAutoRoleId: string | null;
+    minAccountAgeDays: number;
+    accountAgeAction: 'kick' | 'log';
+  };
+  commands: { disabled: string[]; blockedChannelIds: string[]; cooldownSeconds: number; ephemeralReplies: boolean };
   branding: { nickname: string | null; footerText: string | null };
   premium: boolean;
 }
@@ -85,7 +106,13 @@ export interface LevelingSettings {
   minXp: number;
   maxXp: number;
   stackRoles: boolean;
-  roles: { level: number; roleId: string }[];
+  roles: { level: number; roleId: string; coins: number }[];
+  levelUpDm: boolean;
+  xpDifficulty: number;
+  maxLevel: number;
+  dailyXpCap: number;
+  resetOnLeave: boolean;
+  roleXpBonuses: { id: string; amount: number }[];
   ignoredChannelIds: string[];
   noXpRoleIds: string[];
   roleMultipliers: Multiplier[];
@@ -126,6 +153,67 @@ export function useUpdateLeveling(guildId: string) {
       (await api.patch<LevelingResponse>(`/guilds/${guildId}/leveling`, patch)).data,
     onSuccess: (data) => {
       qc.setQueryData<LevelingResponse>(['guild', guildId, 'leveling'], (old) => ({ ...old, ...data, leaderboard: old?.leaderboard }));
+    },
+  });
+}
+
+/* --------------------------------------------------------------- economy -- */
+
+export interface EconomySettings {
+  enabled: boolean;
+  currencyName: string;
+  currencyEmoji: string;
+  startingBalance: number;
+  messageMin: number;
+  messageMax: number;
+  messageCooldownSeconds: number;
+  dailyAmount: number;
+  weeklyAmount: number;
+  levelUpCoins: number;
+  roleIncome: { roleId: string; amount: number }[];
+  collectIntervalHours: number;
+  maxPayAmount: number;
+}
+
+export interface RichRow {
+  rank: number;
+  userId: string;
+  name: string;
+  avatar: string | null;
+  balance: number;
+}
+
+interface EconomyResponse {
+  settings: EconomySettings;
+  leaderboard?: RichRow[];
+}
+
+export function useEconomy(guildId: string) {
+  return useQuery({
+    queryKey: ['guild', guildId, 'economy'],
+    queryFn: async () => (await api.get<EconomyResponse>(`/guilds/${guildId}/economy`)).data,
+    enabled: Boolean(guildId),
+  });
+}
+
+export function useUpdateEconomy(guildId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (patch: Partial<EconomySettings>) =>
+      (await api.patch<EconomyResponse>(`/guilds/${guildId}/economy`, patch)).data,
+    onSuccess: (data) => {
+      qc.setQueryData<EconomyResponse>(['guild', guildId, 'economy'], (old) => ({ ...old, ...data, leaderboard: old?.leaderboard }));
+    },
+  });
+}
+
+export function useAdjustBalance(guildId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { userId: string; mode: 'give' | 'take' | 'set'; amount: number }) =>
+      (await api.post<{ userId: string; balance: number; leaderboard: RichRow[] }>(`/guilds/${guildId}/economy/adjust`, input)).data,
+    onSuccess: (data) => {
+      qc.setQueryData<EconomyResponse>(['guild', guildId, 'economy'], (old) => (old ? { ...old, leaderboard: data.leaderboard } : old));
     },
   });
 }

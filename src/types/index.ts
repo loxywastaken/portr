@@ -27,6 +27,11 @@ export interface WelcomeSettings {
   title: string;
   imageUrl: string | null;
   mentionUser: boolean;
+  dmEnabled: boolean;
+  dmMessage: string;
+  leaveEnabled: boolean;
+  leaveChannelId: string | null;
+  leaveMessage: string;
 }
 
 export interface ModerationSettings {

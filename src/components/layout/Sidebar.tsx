@@ -4,6 +4,7 @@ import {
   BarChart3,
   BookOpen,
   ClipboardList,
+  Coins,
   Gavel,
   Gift,
   LayoutDashboard,
@@ -55,6 +56,7 @@ export function Sidebar({ guildId, mobileOpen, onClose }: SidebarProps) {
       items: [
         { to: `${base}/welcome`, label: 'Welcome', icon: UserPlus },
         { to: `${base}/leveling`, label: 'Leveling', icon: TrendingUp },
+        { to: `${base}/economy`, label: 'Economy', icon: Coins },
         { to: `${base}/rolemenus`, label: 'Role Menus', icon: Tags },
         { to: `${base}/stats`, label: 'User Stats', icon: Trophy },
         { to: `${base}/panels`, label: 'Info Panels', icon: ScrollText },

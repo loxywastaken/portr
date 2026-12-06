@@ -113,6 +113,11 @@ function PanelsEditor({ guildId }: { guildId: string }) {
     tagline: '',
     niche: 'community' as ServerNiche,
     tone: 'professional' as PanelTone,
+    rulesChannelId: '',
+    rolesChannelId: '',
+    supportChannelId: '',
+    customRules: '',
+    links: '',
   });
   const [generating, setGenerating] = useState(false);
   const timers = useRef<number[]>([]);
@@ -281,8 +286,8 @@ function PanelsEditor({ guildId }: { guildId: string }) {
               <h2 className="text-base font-semibold">Generate</h2>
             </div>
             <p className="mt-1 text-sm text-ink-muted">
-              Describe your server and get a complete, polished panel. Role panels sort and describe
-              your actual roles automatically.
+              Describe your server and get a clean, ready-to-post panel. Role panels sort and
+              describe your real roles, skip divider roles and link your channels.
             </p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <LabeledInput
@@ -313,6 +318,60 @@ function PanelsEditor({ guildId }: { guildId: string }) {
                 />
               </div>
             </div>
+
+            <details className="group mt-4 rounded-xl bg-white/[0.03] ring-1 ring-inset ring-white/10">
+              <summary className="cursor-pointer select-none px-3 py-2.5 text-sm text-ink-muted hover:text-ink">
+                More details <span className="text-ink-faint">(optional — makes the text more specific)</span>
+              </summary>
+              <div className="grid gap-3 border-t border-white/10 p-3 sm:grid-cols-3">
+                <div>
+                  <Label>Rules channel</Label>
+                  <Select
+                    value={gen.rulesChannelId}
+                    onChange={(v) => setGen({ ...gen, rulesChannelId: v })}
+                    options={[{ value: '', label: 'None' }, ...channelOptions]}
+                  />
+                </div>
+                <div>
+                  <Label>Roles channel</Label>
+                  <Select
+                    value={gen.rolesChannelId}
+                    onChange={(v) => setGen({ ...gen, rolesChannelId: v })}
+                    options={[{ value: '', label: 'None' }, ...channelOptions]}
+                  />
+                </div>
+                <div>
+                  <Label>Support / tickets channel</Label>
+                  <Select
+                    value={gen.supportChannelId}
+                    onChange={(v) => setGen({ ...gen, supportChannelId: v })}
+                    options={[{ value: '', label: 'None' }, ...channelOptions]}
+                  />
+                </div>
+                {(kind === 'rules' || kind === 'staff-rules') && (
+                  <div className="sm:col-span-3">
+                    <Label>Your own rules (one per line)</Label>
+                    <Textarea
+                      value={gen.customRules}
+                      placeholder={'No trading outside the trade channel\nNo begging for roles or Robux'}
+                      onChange={(e) => setGen({ ...gen, customRules: e.target.value })}
+                      className="min-h-[72px]"
+                    />
+                  </div>
+                )}
+                {kind === 'server-info' && (
+                  <div className="sm:col-span-3">
+                    <Label>Links (one per line)</Label>
+                    <Textarea
+                      value={gen.links}
+                      placeholder={'Website | https://yoursite.com\nTikTok | https://tiktok.com/@you'}
+                      onChange={(e) => setGen({ ...gen, links: e.target.value })}
+                      className="min-h-[72px]"
+                    />
+                  </div>
+                )}
+              </div>
+            </details>
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <Button onClick={runGenerator} loading={generating}>
                 <Sparkles className="h-4 w-4" /> {panel.sections.length ? 'Regenerate' : 'Generate'}

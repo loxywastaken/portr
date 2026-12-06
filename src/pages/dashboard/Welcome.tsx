@@ -159,6 +159,51 @@ export default function Welcome() {
           )}
         </div>
       </div>
+
+      <div className="mt-6 grid gap-4 lg:grid-cols-2">
+        <GlassCard className="divide-y divide-white/10 px-5">
+          <Field label="Welcome DM" hint="Also send the new member a private message.">
+            <Toggle checked={form.dmEnabled} onChange={(v) => set('dmEnabled', v)} />
+          </Field>
+          <div className="py-4">
+            <div className="text-sm font-medium">DM message</div>
+            <div className="mt-0.5 text-xs text-ink-faint">Use {'{user.name}'}, {'{server}'} and {'{memberCount}'}.</div>
+            <Textarea
+              value={form.dmMessage}
+              maxLength={2000}
+              disabled={!form.dmEnabled}
+              onChange={(e) => set('dmMessage', e.target.value)}
+              className="mt-2"
+            />
+          </div>
+        </GlassCard>
+
+        <GlassCard className="divide-y divide-white/10 px-5">
+          <Field label="Leave message" hint="Say goodbye when someone leaves.">
+            <Toggle checked={form.leaveEnabled} onChange={(v) => set('leaveEnabled', v)} />
+          </Field>
+          <Field label="Leave channel">
+            <Select
+              value={form.leaveChannelId}
+              onChange={(v) => set('leaveChannelId', v)}
+              options={channelOptions}
+              placeholder={channels.isLoading ? 'Loading…' : 'Select a channel'}
+              className="w-56"
+            />
+          </Field>
+          <div className="py-4">
+            <div className="text-sm font-medium">Message</div>
+            <div className="mt-0.5 text-xs text-ink-faint">Use {'{user}'}, {'{user.name}'}, {'{server}'} and {'{memberCount}'}.</div>
+            <Textarea
+              value={form.leaveMessage}
+              maxLength={2000}
+              disabled={!form.leaveEnabled}
+              onChange={(e) => set('leaveMessage', e.target.value)}
+              className="mt-2"
+            />
+          </div>
+        </GlassCard>
+      </div>
     </PageTransition>
   );
 }
