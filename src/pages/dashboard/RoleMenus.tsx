@@ -29,11 +29,14 @@ function Editor({
   guildId,
   initial,
   maxRoles,
+  customLimits = false,
   onDone,
 }: {
   guildId: string;
   initial: RoleMenuInput & { id?: string };
   maxRoles: number;
+  /** A Nexus admin set custom limits for this server. */
+  customLimits?: boolean;
   onDone: () => void;
 }) {
   const [menu, setMenu] = useState(initial);
@@ -126,7 +129,11 @@ function Editor({
               />
             )}
             {menu.options.length >= maxRoles && maxRoles < 25 && (
-              <p className="text-xs text-ink-faint">Free servers get {maxRoles} roles per menu. Premium allows 25.</p>
+              <p className="text-xs text-ink-faint">
+                {customLimits
+                  ? `This server can have ${maxRoles} roles per menu.`
+                  : `Free servers get ${maxRoles} roles per menu. Premium allows 25.`}
+              </p>
             )}
           </div>
         </Field>
@@ -174,7 +181,7 @@ export default function RoleMenus() {
 
       {editing && data && (
         <div className="mb-8">
-          <Editor guildId={guildId} initial={editing} maxRoles={data.maxRoles} onDone={() => setEditing(null)} />
+          <Editor guildId={guildId} initial={editing} maxRoles={data.maxRoles} customLimits={!!data.customLimits} onDone={() => setEditing(null)} />
         </div>
       )}
 
@@ -183,7 +190,8 @@ export default function RoleMenus() {
       ) : (
         <>
           <div className="mb-3 text-sm text-ink-muted">
-            {data.menus.length} of {data.maxMenus} menus{!data.premium && ' · Premium allows 25 menus with 25 roles each'}
+            {data.menus.length} of {data.maxMenus} menus
+            {!data.premium && !data.customLimits && ' · Premium allows 25 menus with 25 roles each'}
           </div>
           {data.menus.length === 0 ? (
             <GlassCard className="p-10 text-center text-sm text-ink-muted">No role menus yet. Create one to get started.</GlassCard>

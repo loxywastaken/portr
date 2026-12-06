@@ -248,7 +248,7 @@ export function useRoleMenus(guildId: string) {
     queryKey: ['guild', guildId, 'rolemenus'],
     queryFn: async () =>
       (
-        await api.get<{ menus: RoleMenu[]; premium: boolean; maxMenus: number; maxRoles: number }>(
+        await api.get<{ menus: RoleMenu[]; premium: boolean; maxMenus: number; maxRoles: number; customLimits?: boolean }>(
           `/guilds/${guildId}/rolemenus`,
         )
       ).data,

@@ -1,8 +1,9 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Copy, Crown, ExternalLink, LogIn, Pencil, Plus, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, Copy, Crown, ExternalLink, Gauge, LogIn, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { DefaultsTab } from './admin/DefaultsTab';
+import { LimitsModal, type GuildLimits, type LimitKey } from './admin/LimitsModal';
 import { Modal } from '@/components/ui/Modal';
 import { api, extractApiError } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
@@ -55,7 +56,7 @@ interface AdminGuild {
   owner: { id: string; username: string; displayName: string; avatar: string | null } | null;
   joinedAt: string | null;
   premium: boolean;
-  levelRewards: { custom: number | null; default: number; effective: number };
+  limits: GuildLimits;
 }
 
 interface AdminUser {
@@ -66,9 +67,6 @@ interface AdminUser {
   lastLoginAt: string | null;
   premium: boolean;
 }
-
-/** Must match MAX_LEVEL_REWARDS on the API. */
-const MAX_REWARDS = 100;
 
 const getData = <T,>(url: string) => api.get<T>(url).then((r) => r.data);
 
@@ -369,36 +367,8 @@ function ServersTab({ guilds, loading }: { guilds?: AdminGuild[]; loading: boole
       onError: (err) => toast(extractApiError(err).message, 'error'),
     });
   };
-  // Custom level-reward limit editor.
-  const qc = useQueryClient();
+  // Custom limits editor (role rewards, role menus, roles per menu).
   const [limitFor, setLimitFor] = useState<AdminGuild | null>(null);
-  const [limitValue, setLimitValue] = useState('');
-  const openLimit = (g: AdminGuild) => {
-    setLimitFor(g);
-    setLimitValue(String(g.levelRewards.effective));
-  };
-  const saveLimit = useMutation({
-    mutationFn: (body: { guildId: string; levelRewards: number | null }) =>
-      api.put(`/admin/guilds/${body.guildId}/limits`, { levelRewards: body.levelRewards }).then((r) => r.data),
-    onSuccess: (_d, body) => {
-      toast(
-        body.levelRewards === null ? 'Role reward limit reset to default.' : `Role reward limit set to ${body.levelRewards}.`,
-        'success',
-      );
-      setLimitFor(null);
-      void qc.invalidateQueries({ queryKey: ['admin', 'guilds'] });
-    },
-    onError: (err) => toast(extractApiError(err).message, 'error'),
-  });
-  const onSaveLimit = () => {
-    if (!limitFor) return;
-    const n = Number(limitValue);
-    if (!Number.isInteger(n) || n < 0 || n > MAX_REWARDS) {
-      toast(`Enter a whole number from 0 to ${MAX_REWARDS}.`, 'error');
-      return;
-    }
-    saveLimit.mutate({ guildId: limitFor.id, levelRewards: n });
-  };
 
   const copy = async () => {
     if (!invite) return;
@@ -421,7 +391,7 @@ function ServersTab({ guilds, loading }: { guilds?: AdminGuild[]; loading: boole
       }
     >
       <Table
-        head={['Server', 'Owner', 'Members', 'Role rewards', 'Joined', '']}
+        head={['Server', 'Owner', 'Members', 'Limits', 'Joined', '']}
         loading={loading}
         empty={rows.length === 0 && !loading ? 'No servers match.' : undefined}
       >
@@ -443,31 +413,23 @@ function ServersTab({ guilds, loading }: { guilds?: AdminGuild[]; loading: boole
             </td>
             <td>{formatNumber(g.memberCount)}</td>
             <td>
-              <button
-                onClick={() => openLimit(g)}
-                title="Change how many level role rewards this server can add"
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1 text-sm hover:bg-white/[0.06]"
-              >
-                <span className="font-medium">{g.levelRewards.effective}</span>
-                {g.levelRewards.custom !== null ? (
-                  <Badge variant="warning">Custom</Badge>
-                ) : (
-                  <span className="text-xs text-ink-faint">{g.premium ? 'Premium' : 'Free'}</span>
-                )}
-                <Pencil className="h-3 w-3 text-ink-faint" />
-              </button>
+              <LimitsSummary limits={g.limits} premium={g.premium} />
             </td>
             <td className="whitespace-nowrap text-ink-muted">{g.joinedAt ? formatRelativeTime(g.joinedAt) : '—'}</td>
-            <td className="w-px text-right">
-              <div className="flex justify-end gap-2 whitespace-nowrap">
-                <Link to={`/dashboard/${g.id}/settings`}>
-                  <Button variant="secondary" size="sm">
+            <td className="w-px">
+              <div className="ml-auto grid w-max grid-cols-3 gap-2">
+                <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => setLimitFor(g)}>
+                  <Gauge className="h-3.5 w-3.5" /> Limits
+                </Button>
+                <Link to={`/dashboard/${g.id}/settings`} className="contents">
+                  <Button variant="secondary" size="sm" className="w-full justify-center">
                     <SlidersHorizontal className="h-3.5 w-3.5" /> Settings
                   </Button>
                 </Link>
                 <Button
-                  variant="ghost"
+                  variant="secondary"
                   size="sm"
+                  className="w-full justify-center"
                   loading={join.isPending && join.variables === g.id}
                   onClick={() => onJoin(g)}
                 >
@@ -500,63 +462,36 @@ function ServersTab({ guilds, loading }: { guilds?: AdminGuild[]; loading: boole
         <code className="block select-all break-all rounded-lg border bg-surface px-3 py-2 text-sm">{invite?.url}</code>
       </Modal>
 
-      <Modal
-        open={!!limitFor}
-        onClose={() => setLimitFor(null)}
-        title={limitFor ? `Role rewards for ${limitFor.name}` : ''}
-        description="How many level role rewards this server can add on its Leveling page."
-        footer={
-          <>
-            {limitFor?.levelRewards.custom !== null && (
-              <Button
-                variant="ghost"
-                loading={saveLimit.isPending && saveLimit.variables?.levelRewards === null}
-                onClick={() => limitFor && saveLimit.mutate({ guildId: limitFor.id, levelRewards: null })}
-              >
-                <RotateCcw className="h-4 w-4" /> Reset to default
-              </Button>
-            )}
-            <Button loading={saveLimit.isPending && saveLimit.variables?.levelRewards !== null} onClick={onSaveLimit}>
-              Save
-            </Button>
-          </>
-        }
-      >
-        {limitFor && (
-          <div className="space-y-3">
-            <label className="block">
-              <span className="mb-1.5 block text-xs text-ink-muted">Custom amount (0–{MAX_REWARDS})</span>
-              <Input
-                autoFocus
-                value={limitValue}
-                inputMode="numeric"
-                onChange={(e) => setLimitValue(e.target.value.replace(/[^0-9]/g, ''))}
-                onKeyDown={(e) => e.key === 'Enter' && onSaveLimit()}
-              />
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {[5, 10, 25, 50, 100].map((n) => (
-                <button
-                  key={n}
-                  onClick={() => setLimitValue(String(n))}
-                  className={cn(
-                    'rounded-lg border px-2.5 py-1 text-xs transition-colors',
-                    limitValue === String(n) ? 'border-white/40 bg-white/10 text-white' : 'text-ink-muted hover:text-ink',
-                  )}
-                >
-                  {n}
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-ink-faint">
-              Default for this server: {limitFor.levelRewards.default} ({limitFor.premium ? 'Premium' : 'Free'}).
-              {limitFor.levelRewards.custom !== null && ` Currently set to a custom ${limitFor.levelRewards.custom}.`}{' '}
-              Existing rewards are kept if you lower it, but the server can&apos;t add more until it&apos;s under the limit.
-            </p>
-          </div>
-        )}
-      </Modal>
+      <LimitsModal guild={limitFor} onClose={() => setLimitFor(null)} />
     </Section>
+  );
+}
+
+/** Compact view of a server's three limits; custom values are highlighted. */
+function LimitsSummary({ limits, premium }: { limits: GuildLimits; premium: boolean }) {
+  const items: { key: LimitKey; short: string }[] = [
+    { key: 'levelRewards', short: 'Rewards' },
+    { key: 'roleMenus', short: 'Menus' },
+    { key: 'rolesPerMenu', short: 'Roles/menu' },
+  ];
+  return (
+    <div className="flex min-w-[9rem] flex-col gap-0.5 text-xs">
+      {items.map(({ key, short }) => {
+        const l = limits[key];
+        const custom = l.custom !== null;
+        return (
+          <div key={key} className="flex items-center justify-between gap-3 whitespace-nowrap">
+            <span className="text-ink-faint">{short}</span>
+            <span className={cn('tabular-nums', custom ? 'font-semibold text-amber-300' : 'text-ink-muted')}>
+              {l.effective}
+            </span>
+          </div>
+        );
+      })}
+      <span className="mt-0.5 text-[10px] uppercase tracking-wide text-ink-faint">
+        {items.some(({ key }) => limits[key].custom !== null) ? 'Custom' : premium ? 'Premium' : 'Free'}
+      </span>
+    </div>
   );
 }
 
