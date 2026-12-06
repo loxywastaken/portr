@@ -270,7 +270,9 @@ export default function Leveling() {
               </GlassCard>
               <p className="mt-2 text-xs text-ink-faint">
                 Coins are paid once when the level is reached, and only while the Economy is turned on.
-                {!premium && ' Free servers get 5 rewards. Premium gets 25.'}
+                {data.customRewardLimit
+                  ? ` This server can have up to ${data.maxRewards} rewards.`
+                  : !premium && ' Free servers get 5 rewards. Premium gets 25.'}
               </p>
             </Card>
 

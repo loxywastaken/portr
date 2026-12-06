@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Copy, Crown, ExternalLink, LogIn, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, Copy, Crown, ExternalLink, LogIn, Pencil, Plus, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
 import { DefaultsTab } from './admin/DefaultsTab';
 import { Modal } from '@/components/ui/Modal';
 import { api, extractApiError } from '@/lib/api';
@@ -54,6 +54,8 @@ interface AdminGuild {
   ownerId: string;
   owner: { id: string; username: string; displayName: string; avatar: string | null } | null;
   joinedAt: string | null;
+  premium: boolean;
+  levelRewards: { custom: number | null; default: number; effective: number };
 }
 
 interface AdminUser {
@@ -64,6 +66,9 @@ interface AdminUser {
   lastLoginAt: string | null;
   premium: boolean;
 }
+
+/** Must match MAX_LEVEL_REWARDS on the API. */
+const MAX_REWARDS = 100;
 
 const getData = <T,>(url: string) => api.get<T>(url).then((r) => r.data);
 
@@ -364,6 +369,37 @@ function ServersTab({ guilds, loading }: { guilds?: AdminGuild[]; loading: boole
       onError: (err) => toast(extractApiError(err).message, 'error'),
     });
   };
+  // Custom level-reward limit editor.
+  const qc = useQueryClient();
+  const [limitFor, setLimitFor] = useState<AdminGuild | null>(null);
+  const [limitValue, setLimitValue] = useState('');
+  const openLimit = (g: AdminGuild) => {
+    setLimitFor(g);
+    setLimitValue(String(g.levelRewards.effective));
+  };
+  const saveLimit = useMutation({
+    mutationFn: (body: { guildId: string; levelRewards: number | null }) =>
+      api.put(`/admin/guilds/${body.guildId}/limits`, { levelRewards: body.levelRewards }).then((r) => r.data),
+    onSuccess: (_d, body) => {
+      toast(
+        body.levelRewards === null ? 'Role reward limit reset to default.' : `Role reward limit set to ${body.levelRewards}.`,
+        'success',
+      );
+      setLimitFor(null);
+      void qc.invalidateQueries({ queryKey: ['admin', 'guilds'] });
+    },
+    onError: (err) => toast(extractApiError(err).message, 'error'),
+  });
+  const onSaveLimit = () => {
+    if (!limitFor) return;
+    const n = Number(limitValue);
+    if (!Number.isInteger(n) || n < 0 || n > MAX_REWARDS) {
+      toast(`Enter a whole number from 0 to ${MAX_REWARDS}.`, 'error');
+      return;
+    }
+    saveLimit.mutate({ guildId: limitFor.id, levelRewards: n });
+  };
+
   const copy = async () => {
     if (!invite) return;
     try {
@@ -385,7 +421,7 @@ function ServersTab({ guilds, loading }: { guilds?: AdminGuild[]; loading: boole
       }
     >
       <Table
-        head={['Server', 'Owner', 'Members', 'Joined', '']}
+        head={['Server', 'Owner', 'Members', 'Role rewards', 'Joined', '']}
         loading={loading}
         empty={rows.length === 0 && !loading ? 'No servers match.' : undefined}
       >
@@ -406,6 +442,21 @@ function ServersTab({ guilds, loading }: { guilds?: AdminGuild[]; loading: boole
               )}
             </td>
             <td>{formatNumber(g.memberCount)}</td>
+            <td>
+              <button
+                onClick={() => openLimit(g)}
+                title="Change how many level role rewards this server can add"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1 text-sm hover:bg-white/[0.06]"
+              >
+                <span className="font-medium">{g.levelRewards.effective}</span>
+                {g.levelRewards.custom !== null ? (
+                  <Badge variant="warning">Custom</Badge>
+                ) : (
+                  <span className="text-xs text-ink-faint">{g.premium ? 'Premium' : 'Free'}</span>
+                )}
+                <Pencil className="h-3 w-3 text-ink-faint" />
+              </button>
+            </td>
             <td className="whitespace-nowrap text-ink-muted">{g.joinedAt ? formatRelativeTime(g.joinedAt) : '—'}</td>
             <td className="w-px text-right">
               <div className="flex justify-end gap-2 whitespace-nowrap">
@@ -447,6 +498,63 @@ function ServersTab({ guilds, loading }: { guilds?: AdminGuild[]; loading: boole
         }
       >
         <code className="block select-all break-all rounded-lg border bg-surface px-3 py-2 text-sm">{invite?.url}</code>
+      </Modal>
+
+      <Modal
+        open={!!limitFor}
+        onClose={() => setLimitFor(null)}
+        title={limitFor ? `Role rewards for ${limitFor.name}` : ''}
+        description="How many level role rewards this server can add on its Leveling page."
+        footer={
+          <>
+            {limitFor?.levelRewards.custom !== null && (
+              <Button
+                variant="ghost"
+                loading={saveLimit.isPending && saveLimit.variables?.levelRewards === null}
+                onClick={() => limitFor && saveLimit.mutate({ guildId: limitFor.id, levelRewards: null })}
+              >
+                <RotateCcw className="h-4 w-4" /> Reset to default
+              </Button>
+            )}
+            <Button loading={saveLimit.isPending && saveLimit.variables?.levelRewards !== null} onClick={onSaveLimit}>
+              Save
+            </Button>
+          </>
+        }
+      >
+        {limitFor && (
+          <div className="space-y-3">
+            <label className="block">
+              <span className="mb-1.5 block text-xs text-ink-muted">Custom amount (0–{MAX_REWARDS})</span>
+              <Input
+                autoFocus
+                value={limitValue}
+                inputMode="numeric"
+                onChange={(e) => setLimitValue(e.target.value.replace(/[^0-9]/g, ''))}
+                onKeyDown={(e) => e.key === 'Enter' && onSaveLimit()}
+              />
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {[5, 10, 25, 50, 100].map((n) => (
+                <button
+                  key={n}
+                  onClick={() => setLimitValue(String(n))}
+                  className={cn(
+                    'rounded-lg border px-2.5 py-1 text-xs transition-colors',
+                    limitValue === String(n) ? 'border-white/40 bg-white/10 text-white' : 'text-ink-muted hover:text-ink',
+                  )}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-ink-faint">
+              Default for this server: {limitFor.levelRewards.default} ({limitFor.premium ? 'Premium' : 'Free'}).
+              {limitFor.levelRewards.custom !== null && ` Currently set to a custom ${limitFor.levelRewards.custom}.`}{' '}
+              Existing rewards are kept if you lower it, but the server can&apos;t add more until it&apos;s under the limit.
+            </p>
+          </div>
+        )}
       </Modal>
     </Section>
   );

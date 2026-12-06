@@ -137,6 +137,8 @@ interface LevelingResponse {
   settings: LevelingSettings;
   premium: boolean;
   maxRewards: number;
+  /** True when a Nexus admin set a custom reward limit for this server. */
+  customRewardLimit?: boolean;
   leaderboard?: LeaderboardRow[];
 }
 
