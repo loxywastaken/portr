@@ -226,7 +226,7 @@ export default function Leveling() {
                   disabled={draft.roles.length >= data.maxRewards}
                   onClick={() => {
                     const next = Math.max(0, ...draft.roles.map((r) => r.level)) + 5;
-                    set({ roles: [...draft.roles, { level: next, roleId: '', coins: 0 }] });
+                    set({ roles: [...draft.roles, { level: next, roleId: '', coins: data?.settings.defaultRewardCoins ?? 0 }] });
                   }}
                 >
                   <Plus className="h-3.5 w-3.5" /> Add reward

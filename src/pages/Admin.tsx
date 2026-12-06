@@ -1,7 +1,8 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Copy, Crown, ExternalLink, LogIn, Plus, Search } from 'lucide-react';
+import { ArrowLeft, Copy, Crown, ExternalLink, LogIn, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { DefaultsTab } from './admin/DefaultsTab';
 import { Modal } from '@/components/ui/Modal';
 import { api, extractApiError } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
@@ -66,7 +67,7 @@ interface AdminUser {
 
 const getData = <T,>(url: string) => api.get<T>(url).then((r) => r.data);
 
-type Tab = 'overview' | 'premium' | 'servers' | 'users';
+type Tab = 'overview' | 'premium' | 'servers' | 'defaults' | 'users';
 
 /* ------------------------------------------------------------------- page -- */
 
@@ -99,6 +100,7 @@ export default function Admin() {
     { id: 'overview', label: 'Overview' },
     { id: 'premium', label: 'Premium', count: premium.data?.length },
     { id: 'servers', label: 'Servers', count: guilds.data?.length },
+    { id: 'defaults', label: 'Server defaults' },
     { id: 'users', label: 'Users', count: users.data?.length },
   ];
 
@@ -118,7 +120,9 @@ export default function Admin() {
             <h1 className="text-xl font-semibold tracking-tight">Admin</h1>
             <Badge>Owner only</Badge>
           </div>
-          <p className="mt-1 text-sm text-ink-muted">Bot health, premium access and every server Nexus runs in.</p>
+          <p className="mt-1 text-sm text-ink-muted">
+            Bot health, premium access, every server Nexus runs in, and the default settings servers start with.
+          </p>
 
           <nav className="mt-6 flex gap-1 overflow-x-auto border-b [scrollbar-width:none]">
             {tabs.map((t) => (
@@ -142,6 +146,7 @@ export default function Admin() {
             {tab === 'overview' && <OverviewTab data={overview.data} loading={overview.isLoading} />}
             {tab === 'premium' && <PremiumTab records={premium.data} loading={premium.isLoading} />}
             {tab === 'servers' && <ServersTab guilds={guilds.data} loading={guilds.isLoading} />}
+            {tab === 'defaults' && <DefaultsTab />}
             {tab === 'users' && <UsersTab users={users.data} loading={users.isLoading} />}
           </div>
         </div>
@@ -404,14 +409,21 @@ function ServersTab({ guilds, loading }: { guilds?: AdminGuild[]; loading: boole
             <td className="text-ink-muted">{g.joinedAt ? formatRelativeTime(g.joinedAt) : '—'}</td>
             <td className="font-mono text-xs text-ink-faint">{g.id}</td>
             <td className="text-right">
-              <Button
-                variant="secondary"
-                size="sm"
-                loading={join.isPending && join.variables === g.id}
-                onClick={() => onJoin(g)}
-              >
-                <LogIn className="h-3.5 w-3.5" /> Join
-              </Button>
+              <div className="flex justify-end gap-2">
+                <Link to={`/dashboard/${g.id}/settings`}>
+                  <Button variant="secondary" size="sm">
+                    <SlidersHorizontal className="h-3.5 w-3.5" /> Settings
+                  </Button>
+                </Link>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={join.isPending && join.variables === g.id}
+                  onClick={() => onJoin(g)}
+                >
+                  <LogIn className="h-3.5 w-3.5" /> Join
+                </Button>
+              </div>
             </td>
           </tr>
         ))}

@@ -98,6 +98,8 @@ export interface Multiplier {
 }
 
 export interface LevelingSettings {
+  /** Read-only: coins pre-filled on a new level reward (bot-wide default). */
+  defaultRewardCoins?: number;
   enabled: boolean;
   announce: boolean;
   announceChannelId: string | null;
