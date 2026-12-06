@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Copy, Crown, ExternalLink, Gauge, LogIn, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, Copy, Crown, ExternalLink, Gauge, Loader2, LogIn, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { DefaultsTab } from './admin/DefaultsTab';
 import { LimitsModal, type GuildLimits, type LimitKey } from './admin/LimitsModal';
 import { Modal } from '@/components/ui/Modal';
@@ -417,24 +417,22 @@ function ServersTab({ guilds, loading }: { guilds?: AdminGuild[]; loading: boole
             </td>
             <td className="whitespace-nowrap text-ink-muted">{g.joinedAt ? formatRelativeTime(g.joinedAt) : '—'}</td>
             <td className="w-px">
-              <div className="ml-auto grid w-max grid-cols-3 gap-2">
-                <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => setLimitFor(g)}>
-                  <Gauge className="h-3.5 w-3.5" /> Limits
-                </Button>
-                <Link to={`/dashboard/${g.id}/settings`} className="contents">
-                  <Button variant="secondary" size="sm" className="w-full justify-center">
-                    <SlidersHorizontal className="h-3.5 w-3.5" /> Settings
-                  </Button>
+              <div className="flex justify-end gap-1.5">
+                <IconAction label="Edit limits" onClick={() => setLimitFor(g)}>
+                  <Gauge className="h-4 w-4" />
+                </IconAction>
+                <Link to={`/dashboard/${g.id}/settings`} title="Open server settings" aria-label="Open server settings">
+                  <IconAction label="Open server settings" asChild>
+                    <SlidersHorizontal className="h-4 w-4" />
+                  </IconAction>
                 </Link>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="w-full justify-center"
+                <IconAction
+                  label="Get an invite to join"
                   loading={join.isPending && join.variables === g.id}
                   onClick={() => onJoin(g)}
                 >
-                  <LogIn className="h-3.5 w-3.5" /> Join
-                </Button>
+                  <LogIn className="h-4 w-4" />
+                </IconAction>
               </div>
             </td>
           </tr>
@@ -467,31 +465,61 @@ function ServersTab({ guilds, loading }: { guilds?: AdminGuild[]; loading: boole
   );
 }
 
-/** Compact view of a server's three limits; custom values are highlighted. */
+/**
+ * One-line view of a server's limits: rewards · menus · roles per menu.
+ * Custom values are amber; hover for the full breakdown.
+ */
 function LimitsSummary({ limits, premium }: { limits: GuildLimits; premium: boolean }) {
-  const items: { key: LimitKey; short: string }[] = [
-    { key: 'levelRewards', short: 'Rewards' },
-    { key: 'roleMenus', short: 'Menus' },
-    { key: 'rolesPerMenu', short: 'Roles/menu' },
+  const items: { key: LimitKey; label: string }[] = [
+    { key: 'levelRewards', label: 'Level role rewards' },
+    { key: 'roleMenus', label: 'Role menus' },
+    { key: 'rolesPerMenu', label: 'Roles per menu' },
   ];
+  const anyCustom = items.some(({ key }) => limits[key].custom !== null);
+  const title = items
+    .map(({ key, label }) => `${label}: ${limits[key].effective}${limits[key].custom !== null ? ' (custom)' : ''}`)
+    .join('\n');
   return (
-    <div className="flex min-w-[9rem] flex-col gap-0.5 text-xs">
-      {items.map(({ key, short }) => {
-        const l = limits[key];
-        const custom = l.custom !== null;
-        return (
-          <div key={key} className="flex items-center justify-between gap-3 whitespace-nowrap">
-            <span className="text-ink-faint">{short}</span>
-            <span className={cn('tabular-nums', custom ? 'font-semibold text-amber-300' : 'text-ink-muted')}>
-              {l.effective}
+    <div className="whitespace-nowrap" title={title}>
+      <div className="text-sm tabular-nums">
+        {items.map(({ key }, i) => (
+          <span key={key}>
+            {i > 0 && <span className="px-1 text-ink-faint">·</span>}
+            <span className={limits[key].custom !== null ? 'font-semibold text-amber-300' : 'text-ink-muted'}>
+              {limits[key].effective}
             </span>
-          </div>
-        );
-      })}
-      <span className="mt-0.5 text-[10px] uppercase tracking-wide text-ink-faint">
-        {items.some(({ key }) => limits[key].custom !== null) ? 'Custom' : premium ? 'Premium' : 'Free'}
-      </span>
+          </span>
+        ))}
+      </div>
+      <div className="text-[10px] uppercase tracking-wide text-ink-faint">
+        {anyCustom ? 'Custom' : premium ? 'Premium' : 'Free'}
+      </div>
     </div>
+  );
+}
+
+/** Square icon button with a tooltip, so a row of actions stays narrow. */
+function IconAction({
+  label,
+  onClick,
+  loading,
+  asChild,
+  children,
+}: {
+  label: string;
+  onClick?: () => void;
+  loading?: boolean;
+  /** Render as a plain box (when wrapped by a Link that handles the click). */
+  asChild?: boolean;
+  children: ReactNode;
+}) {
+  const cls =
+    'grid h-8 w-8 place-items-center rounded-lg bg-white/[0.06] text-ink-muted transition-colors hover:bg-white/[0.12] hover:text-white disabled:opacity-50';
+  if (asChild) return <span className={cls}>{children}</span>;
+  return (
+    <button type="button" title={label} aria-label={label} onClick={onClick} disabled={loading} className={cls}>
+      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : children}
+    </button>
   );
 }
 
@@ -613,7 +641,7 @@ function Person({
 }) {
   const shape = square ? 'rounded-lg' : 'rounded-full';
   return (
-    <div className="flex min-w-[12rem] items-center gap-3">
+    <div className="flex min-w-[10rem] max-w-[16rem] items-center gap-3">
       {avatar ? (
         <img src={avatar} alt="" className={cn('h-8 w-8 shrink-0', shape)} />
       ) : (
