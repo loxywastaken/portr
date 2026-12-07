@@ -21,6 +21,7 @@ import {
   type TicketSettings,
 } from '@/hooks/useTickets';
 import { extractApiError } from '@/lib/api';
+import { TicketTypesEditor } from './TicketTypesEditor';
 
 export default function Tickets() {
   const { guildId = '' } = useParams();
@@ -37,7 +38,7 @@ export default function Tickets() {
   const [panelChannel, setPanelChannel] = useState('');
 
   useEffect(() => {
-    if (settings.data && draft === null) setDraft(settings.data);
+    if (settings.data && draft === null) setDraft({ ...settings.data, types: settings.data.types ?? [] });
   }, [settings.data, draft]);
 
   const patch = (p: Partial<TicketSettings>) => setDraft((d) => (d ? { ...d, ...p } : d));
@@ -50,7 +51,8 @@ export default function Tickets() {
   const onSave = async () => {
     if (!draft) return;
     try {
-      await save.mutateAsync(draft);
+      const saved = await save.mutateAsync(draft);
+      setDraft({ ...saved, types: saved.types ?? [] });
       toast('Ticket settings saved.');
     } catch (err) {
       toast(extractApiError(err).message, 'error');
@@ -108,10 +110,20 @@ export default function Tickets() {
           </Field>
         </GlassCard>
 
+        <TicketTypesEditor
+          types={draft.types}
+          onChange={(types) => patch({ types })}
+          max={draft.maxTypes ?? settings.data?.maxTypes ?? 10}
+          roleOpts={roleOpts}
+          categoryOpts={[{ value: '', label: 'Use main category' }, ...categoryOpts.slice(1)]}
+        />
+
         <GlassCard className="px-5">
-          <Field label="Button label" hint="Text on the “open a ticket” button.">
-            <Input value={draft.buttonLabel} maxLength={80} onChange={(e) => patch({ buttonLabel: e.target.value })} className="w-64" placeholder="Open a ticket" />
-          </Field>
+          {draft.types.length === 0 && (
+            <Field label="Button label" hint="Text on the “open a ticket” button (used when you have no ticket types).">
+              <Input value={draft.buttonLabel} maxLength={80} onChange={(e) => patch({ buttonLabel: e.target.value })} className="w-64" placeholder="Open a ticket" />
+            </Field>
+          )}
           <Field label="Panel title" hint="Heading of the ticket panel embed.">
             <Input value={draft.panelTitle} maxLength={256} onChange={(e) => patch({ panelTitle: e.target.value })} className="w-full max-w-md" placeholder="🎫 Support Tickets" />
           </Field>
@@ -150,7 +162,8 @@ export default function Tickets() {
             <div className="mt-3 flex flex-wrap gap-2">
               {openTickets.data.map((t) => (
                 <span key={t.channelId} className="rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-1 text-xs text-ink-muted">
-                  #{t.number} · <span className="text-ink-faint">{`<@${t.userId}>`.replace(/[<@>]/g, '')}</span>
+                  #{t.number}
+                  {t.typeLabel && <span className="ml-1 text-ink">{t.typeLabel}</span>} · <span className="text-ink-faint">{`<@${t.userId}>`.replace(/[<@>]/g, '')}</span>
                 </span>
               ))}
             </div>

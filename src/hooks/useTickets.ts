@@ -10,12 +10,30 @@ export interface TicketSettings {
   panelDescription: string;
   buttonLabel: string;
   welcomeMessage: string;
+  types: TicketType[];
+  /** Read-only, sent by the server. */
+  maxTypes?: number;
+}
+
+export type TicketButtonStyle = 'primary' | 'secondary' | 'success' | 'danger';
+
+export interface TicketType {
+  id: string;
+  label: string;
+  emoji: string;
+  description: string;
+  style: TicketButtonStyle;
+  namePrefix: string;
+  welcomeMessage: string;
+  supportRoleId: string | null;
+  categoryId: string | null;
 }
 
 export interface OpenTicket {
   channelId: string;
   userId: string;
   number: number;
+  typeLabel?: string | null;
 }
 
 export function useTicketSettings(guildId: string) {
